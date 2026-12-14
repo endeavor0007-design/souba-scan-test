@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<title>相場チェック スキャン（開発中）</title>
+<style>
+:root{--bg:#f3f5f8;--card:#fff;--ink:#1c2430;--sub:#5d6b7c;--line:#dde3ea;--pri:#1f5fae;--ok:#1d7a4d;--warn:#8a4a00;--band:#fff4d6;--band-ink:#6b4a00;--soft:#eaf1fb}
+@media (prefers-color-scheme:dark){:root{--bg:#14171b;--card:#1d2127;--ink:#e8ecf1;--sub:#a3adb9;--line:#343a43;--pri:#7fb0f0;--ok:#5cc28d;--warn:#e7b25c;--band:#3a3016;--band-ink:#f1d48b;--soft:#1f2a38}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 system-ui,"Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif;padding-bottom:40px}
+#res,#inputCard .row{scroll-margin-top:44px}
+.band{position:sticky;top:0;z-index:40;background:var(--band);color:var(--band-ink);font-size:13px;line-height:1.3;text-align:center;padding:2px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid var(--line);font-weight:700}
+#offlineBar{top:calc(13px * 1.3 + 5px)}
+.wrap{max-width:480px;margin:0 auto;padding:0 14px}
+h1{font-size:19px;margin:12px 0 6px}
+h2{font-size:16px;margin:0 0 6px}
+button{font:inherit;min-height:52px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 14px;cursor:pointer}
+button.pri{background:var(--pri);color:#fff;border-color:var(--pri);font-weight:700;width:100%;font-size:19px;min-height:60px}
+button.wide{width:100%}button:disabled{opacity:.5;cursor:not-allowed}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:10px 0}
+.cam{background:#111;border-radius:14px;aspect-ratio:3/4;position:relative;overflow:hidden;margin:10px 0}
+.cam video{width:100%;height:100%;object-fit:cover}
+.cam .frame{position:absolute;left:11%;right:11%;top:36%;height:28%;border:3px solid #fff;border-radius:10px}
+.cam p{position:absolute;bottom:10px;margin:0;width:100%;text-align:center;color:#e6e9ee;font-size:15px}
+input,select{width:100%;font:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:10px;min-height:50px;background:var(--bg);color:var(--ink)}
+label{display:block;font-size:14px;color:var(--sub);margin:10px 0 4px}
+.pill{display:inline-block;font-weight:800;font-size:20px;border-radius:10px;padding:2px 12px;color:#fff}
+.p-c{background:#1f3f73;border:2px solid #fff;box-shadow:0 0 0 1px #1f3f73}.p-l{background:#8a4a00}.p-u{background:#5b6472}
+.name{font-size:16px;margin:8px 0 0;font-weight:700}.meta{font-size:13px;color:var(--sub);word-break:break-all}
+.lbl{font-size:15px;font-weight:700;margin:10px 0 0}
+.big{font-size:42px;font-weight:800;line-height:1.2;margin:4px 0}
+.range{font-size:26px;font-weight:800}
+.src{font-size:14px;color:var(--sub);margin:2px 0}
+.why{font-size:16px;font-weight:700;color:var(--warn);margin:6px 0}
+.idbox{background:var(--soft);border-radius:10px;padding:8px 10px;margin:0 0 6px}.idname{font-size:20px;font-weight:800;margin:0}.idline{font-size:18px;font-weight:700;margin:2px 0 0}.idnote{font-size:15px;color:#222;font-weight:600;margin:2px 0 0}
+.chk{font-size:15px;background:var(--soft);border-radius:10px;padding:8px 10px;margin:10px 0}
+.cond{border-top:1px solid var(--line);margin-top:10px;padding-top:8px}
+.cond.sel{border-top:2px solid var(--pri)}
+.small{font-size:13px;color:var(--sub)}
+.btnlink{display:block;text-align:center;text-decoration:none;border:1px solid var(--pri);border-radius:12px;padding:14px;margin:12px 0 0;font-weight:700}
+.others{margin-top:10px;font-size:14px;color:var(--sub)}
+.choice{display:block;width:100%;text-align:left;margin:6px 0}
+a{color:var(--pri)}
+</style>
+</head>
+<body>
+<div class="band" id="band">開発中｜端末内のデータで表示・読み取りは送信しません</div>
+<div class="band" id="offlineBar" role="status" hidden></div>
+<div class="wrap">
+<h1>相場チェック スキャン</h1>
+
+<div class="cam" id="cam" hidden><video id="video" playsinline muted></video><div class="frame"></div><p id="camMsg">バーコードを枠に入れてください</p></div>
+<div class="row">
+  <button class="pri" id="camBtn">カメラで読み取る</button>
+</div>
+<p class="small" id="camNote"></p>
+
+<div class="card" id="inputCard">
+  <label for="code">JAN（バーコードの数字）か型番を入力</label>
+  <p class="small" style="margin:0 0 4px">例 4901234567894 ／ WH-1000XM5</p>
+  <div class="row"><input id="code" inputmode="text" autocomplete="off" placeholder="JAN か型番"><button id="go" style="flex:0 0 84px">調べる</button></div>
+  <button type="button" id="kbd" class="small" style="min-height:44px;margin-top:6px">数字キーにする</button>
+  <details id="ocrPaste" style="margin-top:8px">
+    <summary style="min-height:44px">型番の札の文字を貼り付けて探す</summary>
+    <p class="small" style="margin:4px 0">スマホのカメラで型番の札（底面・電池室・内ポケットのタグなど）を写し、文字をコピーしてここに貼ってください（iPhone は写真の「テキスト認識表示」、Android は Google レンズの「テキスト」）。型番らしい文字を候補に出します。自動では決めません。</p>
+    <textarea id="ocrText" rows="4" maxlength="2000" style="width:100%;box-sizing:border-box" placeholder="例　Canon EOS 5D Mark IV ／ MODEL ILCE-7M4"></textarea>
+    <button type="button" id="ocrGo" style="min-height:44px;margin-top:6px">型番の候補を出す</button>
+    <div id="ocrRes"></div>
+  </details>
+  <label for="cond">商品の状態（その状態の相場を先に出します）</label>
+  <select id="cond">
+    <option value="">すべて</option>
+    <option value="new_sealed">新品未開封</option><option value="new">新品</option><option value="mint">美品</option>
+    <option value="good">良</option><option value="fair">可</option><option value="junk">ジャンク</option>
+  </select>
+  <label for="comp">付属品（箱・付属品のそろい具合で相場を分けます）</label>
+  <select id="comp">
+    <option value="">すべて</option><option value="full">付属品そろい</option><option value="body">本体のみ</option>
+  </select>
+</div>
+
+<div class="card" id="res" hidden></div>
+
+<div class="card">
+  <h2>データ</h2>
+  <p class="src" id="dataInfo">読み込み中…</p>
+  <button class="wide" id="upd">データを更新</button>
+</div>
+
+<div class="card" id="ownCard">
+  <h2>自分の販売記録（CSV）</h2>
+  <p class="src" id="ownInfo"></p>
+  <label for="ownCh">販路（CSVに列が無いときだけ使います）</label>
+  <select id="ownCh"><option value="">自動</option><option value="mercari_shops">メルカリShops</option><option value="base">BASE</option><option value="yahoo_auction">ヤフオク</option><option value="other">その他・手入力</option></select>
+  <label for="ownFile">CSVを選ぶ（端末の中だけで読み、外へは送りません）</label>
+  <input type="file" id="ownFile" accept=".csv,.tsv,text/csv,text/tab-separated-values">
+  <div id="ownRes" hidden></div>
+</div>
+
+
+<details class="card">
+  <summary>計測（評価の回だけ使う）</summary>
+  <label for="item">評価セットの番号（任意）</label><input id="item" inputmode="numeric" placeholder="例 13">
+  <label for="light">明るさ</label>
+  <select id="light"><option>bright</option><option>dim</option><option>dark</option></select>
+  <p class="src" id="logInfo"></p>
+  <div class="row"><button id="csv">CSVを書き出す</button><button id="clr">記録を消す</button></div>
+  <p class="small">記録は端末の中にだけ残ります（商品の番号・時間・判定。位置情報や個人の情報は入れません）。</p>
+</details>
+
+<p class="small">ここに出るのは<b>同じ商品が実際に売れた値段</b>（中央値と、真ん中の半分の幅）です。買う値段ではありません。似た商品の値段は使いません。記録が足りない商品は「不明」と出します。</p>
+<p class="small"><a href="./">相場チェックのトップへ</a>｜<a href="kaitori-keisan.html">買取額の目安を計算する</a></p>
+</div>
+<script type="module" src="scan.js"></script>
+<script src="offline.js"></script>
+</body>
+</html>

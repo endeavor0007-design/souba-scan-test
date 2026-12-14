@@ -1,0 +1,8 @@
+# scan＋台帳 専用 origin 用の配信ヘッダー（build_scan_app.mjs が生成）。第三者スクリプトを置かない origin。
+# _headers は Cloudflare Pages / Netlify 用。R2 公開バケット・GitHub Pages では効かない（その場合は meta CSP だけ）
+/*
+  X-Frame-Options: DENY
+  Content-Security-Policy: default-src 'self'; connect-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
