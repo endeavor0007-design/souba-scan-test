@@ -7,7 +7,7 @@ import { buildIndex, identify, effectiveRow, CONDITION_LABEL, REASON_TEXT, COMPL
 import { importSales, ownSaleStats, IMPORT_LIMITS } from "./salesimport.mjs";
 import { csvCell } from "./ledger.mjs";
 import { confusableCandidates, recordPick, REASON_LABEL } from "./confusable.mjs";
-import { pasteCandidates } from "./ocrkey.mjs";
+import { pasteCandidates, isDoubtful } from "./ocrkey.mjs";
 import { toDeviceShards, toDistShards, mergeShards, queryPlan, shardsMissing, encodeModelBuckets, decodeModels, modelBucket, DEV_SHARDS } from "./devshard.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -340,8 +340,9 @@ function render(found, pid) {
 
 // ---------- 時間ログ ----------
 const LOG_KEY = "souba-scan-timelog";
+// read_code＝カメラで読んだ番号そのもの（12-14 PX-R③：見本に無い番号などの原因を追うため。列は末尾に足した）
 const COLS = ["run_id", "item_id", "device", "route", "light", "net", "cache_state", "cache_ver", "t_s1_ms", "t_s2_ms", "t_s3_ms", "t_s4_ms", "t_total_ms",
-  "identified_id", "expected_id", "verdict", "expected_verdict", "price_shown", "price_truth", "n_obs", "error_type", "note"];
+  "identified_id", "expected_id", "verdict", "expected_verdict", "price_shown", "price_truth", "n_obs", "error_type", "note", "read_code"];
 const runId = new Date().toISOString().slice(0, 10).replace(/-/g, "") + "-" + Math.random().toString(36).slice(2, 6);
 function logs() { try { return JSON.parse(localStorage.getItem(LOG_KEY) || "[]"); } catch { return []; } }
 function addLog(row) { const a = logs(); a.push(row); try { localStorage.setItem(LOG_KEY, JSON.stringify(a.slice(-3000))); } catch {} logInfo(); }
@@ -381,6 +382,7 @@ async function run(raw, route, t0, chosenId, t1, note) {
   appendCalc(pid, out, found, ownSt);
   // 手入力・バーコードリーダー（キーボード型）は入力欄を残して次の品をすぐ読めるように（12-11 tester 重1）
   if (route === "manual") { try { $("code").parentElement.scrollIntoView({ block: "start" }); $("code").focus({ preventScroll: true }); $("code").select(); } catch {} }
+  else if (route === "barcode" && scanning) camSummary(out, found, pid);   // 連続読み取り中はカメラから目を離させない＝要点だけ枠の下に出す（PX-R①）
   else { try { $("res").scrollIntoView({ block: "start" }); } catch {} }
   await nextFrame2();
   const t4 = performance.now();
@@ -390,7 +392,7 @@ async function run(raw, route, t0, chosenId, t1, note) {
   addLog({ run_id: runId, item_id: $("item").value.trim(), device: device(), route, light: $("light").value, net: navigator.onLine ? "online" : "offline",
     cache_state: cacheState, cache_ver: meta ? meta.ver : "", t_s1_ms: r(t1 - t0), t_s2_ms: r(t2 - t1), t_s3_ms: r(t3 - t2), t_s4_ms: r(t4 - t3), t_total_ms: r(t4 - t0),
     identified_id: pid ?? "", expected_id: "", verdict: out.verdict, expected_verdict: "", price_shown: out.price ?? "", price_truth: "", n_obs: out.n,
-    error_type: "", note: [note, pid && !rowsReady ? "no_summary" : "", found.error || ""].filter(Boolean).join(" ") });
+    error_type: "", note: [note, pid && !rowsReady ? "no_summary" : "", found.error || ""].filter(Boolean).join(" "), read_code: route === "barcode" ? String(raw) : "" });
 }
 
 $("csv").onclick = () => {
@@ -407,11 +409,11 @@ $("upd").onclick = () => update(true);
 $("ocrGo").onclick = () => {
   const box = $("ocrRes"); box.innerHTML = "";
   const cands = pasteCandidates($("ocrText").value);
-  if (!cands.length) { box.appendChild(el("p", "src", "型番らしい文字が見つかりませんでした（製造番号と同じ行の型番は拾えないことがあります）。型番だけを上の欄に手で入力してください。")); return; }
+  if (!cands.length) { box.appendChild(el("p", "src", "型番らしい文字が見つかりませんでした。型番だけを上の欄に手で入力してください。")); return; }
   box.appendChild(el("p", "src", "型番の候補（形が型番らしい順）。押す前に、実物の札と1文字ずつ同じか目で確かめてください（0 と O、1 と I の違いに注意）。"));
   for (const c of cands) {
     const b = el("button", "choice", c.model + (c.maker ? "｜" + c.maker : ""));
-    b.appendChild(el("span", "src", c.score >= 0.7 ? "　形が型番らしい" : "　読み違いの可能性あり"));
+    b.appendChild(el("span", "src", isDoubtful(c) ? "　読み違いの可能性あり" : "　形が型番らしい"));
     b.title = c.evidence;
     b.onclick = () => { $("code").value = c.model; $("ocrText").value = ""; box.innerHTML = ""; run(c.model, "ocr_paste", performance.now()); };   // 貼った文字（製造番号を含みうる）は次の品に残さない
     box.appendChild(b);
@@ -440,26 +442,77 @@ async function setupCamera() {
     detector = new BarcodeDetector({ formats: want });
   } catch { noCamera("この端末ではバーコードの読み取りに対応していません。JAN か型番を入力してください。"); }
 }
+// 連続読み取り（12-14 PX-R・オーナー承認）：
+// ① 読んだ後もカメラを止めない。同じ番号は、枠から外れて 1 秒たつまで数え直さない（映り続けても記録は1回）
+// ② ピントを合わせ続ける指定（対応する端末だけ）・画面中央の枠（と少しの余白）の中だけを読む
+// 時間ログの note：mode=cont first=1（カメラを開いて最初の1件）／aim_ms＝最初の1件はカメラが映ってから、2件目からは前の番号が枠から外れてから、読めた枠の処理が始まるまで／warm_ms＝カメラを頼んでから映るまで（最初の1件だけ）
+const SAME_GONE_MS = 1000;
+let roiOn = true, roiCv = null, camState = null;
+function roiSource(v) {
+  if (!roiOn || !v.videoWidth) return v;
+  const vw = v.videoWidth, vh = v.videoHeight, er = v.getBoundingClientRect(), fe = document.querySelector("#cam .frame");
+  if (!fe || !er.width) return v;
+  const fr = fe.getBoundingClientRect();
+  const s = Math.max(er.width / vw, er.height / vh), ox = (er.width - vw * s) / 2, oy = (er.height - vh * s) / 2;
+  const mx = fr.width * 0.08, my = fr.height * 0.25;   // 枠より少し広く読む（枠の端にかかったバーコードを逃さない）
+  let x = (fr.left - er.left - mx - ox) / s, y = (fr.top - er.top - my - oy) / s, w = (fr.width + 2 * mx) / s, h = (fr.height + 2 * my) / s;
+  x = Math.max(0, x); y = Math.max(0, y); w = Math.min(vw - x, w); h = Math.min(vh - y, h);
+  if (w < 40 || h < 20) return v;
+  roiCv = roiCv || document.createElement("canvas");
+  const W = Math.round(w), H = Math.round(h);
+  if (roiCv.width !== W || roiCv.height !== H) { roiCv.width = W; roiCv.height = H; }
+  roiCv.getContext("2d", { willReadFrequently: true }).drawImage(v, x, y, w, h, 0, 0, W, H);
+  return roiCv;
+}
+async function keepFocus(track) {
+  try {
+    const c = track.getCapabilities ? track.getCapabilities() : {};
+    if (c && Array.isArray(c.focusMode) && c.focusMode.includes("continuous")) { await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }); return "continuous"; }
+  } catch {}
+  return "none";
+}
+function camSummary(out, found, pid) {
+  const m = $("camMsg"); if (!m) return;
+  const p = pid ? idx.prod.get(pid) : null, name = p ? p.name : "";
+  let s;
+  if (found.error) s = "番号を確認してください";
+  else if (!pid) s = found.ids.length ? "選んでください（下の結果を見てください）" : "不明：記録のない商品です";
+  else if (out.verdict === "confirmed" && out.price && out.unique) s = `確定 ${yen(out.price)}｜${name}`;
+  else if (out.verdict === "confirmed") s = `確定｜${name}（状態・付属品で相場が違います：下を見てください）`;
+  else if (out.verdict === "low_count") s = `参考の幅｜${name}（下を見てください）`;
+  else s = `不明｜${name}`;
+  m.textContent = s; m.classList.add("hit");
+}
 async function startCam() {
   if (scanning) return stopCam();
+  const tReq = performance.now();
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 } }, audio: false });
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
   } catch { $("camNote").textContent = "カメラを使えませんでした（許可を確かめてください）。JAN か型番を入力できます。"; return; }
+  const focus = await keepFocus(stream.getVideoTracks()[0]);
   const v = $("video"); v.srcObject = stream; await v.play();
   $("cam").hidden = false; $("camBtn").textContent = "カメラを止める"; scanning = true;
-  const aimStart = performance.now(); let frames = 0;
+  const m = $("camMsg"); if (m) { m.textContent = "バーコードを枠に入れてください（続けて読めます）"; m.classList.remove("hit"); }
+  const camStart = performance.now();
+  const st = camState = { warm: Math.round(camStart - tReq), first: true, aimFrom: camStart, frames: 0, lastCode: "", lastSeen: 0, goneAt: null };
   const loop = async () => {
-    if (!scanning) return;
-    const t0 = performance.now(); frames++;
+    if (!scanning || camState !== st) return;
+    const t0 = performance.now(); st.frames++;
     try {
-      const codes = await detector.detect(v);
+      let codes;
+      try { codes = await detector.detect(roiSource(v)); }
+      catch (e) { if (roiOn) { roiOn = false; codes = await detector.detect(v); } else throw e; }   // 切り抜きで読めない端末は全体を読む
       const hit = codes.find((c) => /^\d+$/.test(c.rawValue));   // 桁数の検査は identify（8・12・13 以外は読み直し）
-      if (hit) {
+      if (!hit) { if (st.lastCode && st.goneAt === null) st.goneAt = t0; }
+      else if (hit.rawValue === st.lastCode && (st.goneAt === null || t0 - st.goneAt < SAME_GONE_MS)) { st.goneAt = null; st.lastSeen = t0; }   // 同じ品が映り続けている
+      else {
         const t1 = performance.now();
-        stopCam();
+        const aimFrom = st.first ? st.aimFrom : (st.goneAt ?? st.lastSeen);
+        const note = `mode=cont first=${st.first ? 1 : 0} aim_ms=${Math.round(t0 - aimFrom)} frames=${st.frames} roi=${roiOn ? 1 : 0} focus=${focus}` + (st.first ? ` warm_ms=${st.warm}` : "");
+        st.first = false; st.lastCode = hit.rawValue; st.lastSeen = t0; st.goneAt = null; st.frames = 0;
         $("code").value = hit.rawValue;
         if (navigator.vibrate) navigator.vibrate(30);
-        return run(hit.rawValue, "barcode", t0, undefined, t1, `aim_ms=${Math.round(t0 - aimStart)} frames=${frames}`);
+        await run(hit.rawValue, "barcode", t0, undefined, t1, note);
       }
     } catch {}
     requestAnimationFrame(loop);
@@ -467,7 +520,7 @@ async function startCam() {
   requestAnimationFrame(loop);
 }
 function stopCam() {
-  scanning = false; $("cam").hidden = true; $("camBtn").textContent = "カメラで読み取る";
+  scanning = false; camState = null; $("cam").hidden = true; $("camBtn").textContent = "カメラで読み取る";
   if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
 }
 $("camBtn").onclick = startCam;

@@ -126,7 +126,10 @@ const MAKER_NAME = { canon: "Canon", nikon: "Nikon", sony: "Sony", fuji: "Fujifi
 const makersIn = (s) => new Set(Object.entries(MAKER_WORDS).filter(([, re]) => re.test(s)).map(([k]) => k));
 
 // 個体番号のラベル（この語より後ろの文字は候補にしない）
-const SERIAL_LABEL = /SERIAL|S\/N|\bSN\b|\bSER\.|DATE ?CODE|MADE IN|\bLOT\b|\bIMEI\b|CARD|製造番号|シリアル|刻印|№/;
+const SERIAL_LABEL = /SERIAL|S\/N|\bSN\b|\bSER\.|DATE ?CODE|MADE IN|\bLOT\b|\bIMEI\b|CARD|製造番号|シリアル|刻印|№|\bNO\.? ?\d/;   // 「No. 2034567」＝製造番号。この手前の型番は拾う
+const MODEL_LABEL = /(?:MODEL|TYPE|型番|品番)(?: NO\.?)? ?[:：]? ?$/;   // 「MODEL: 」の直後＝メーカー語が無くても型番として拾う（点は下げる）
+// 画面で「読み違いの可能性」を出す条件：点が 0.45 未満、または文字の直しが2つ以上（正解の典型 0.51〜0.81 には付けない）
+export const isDoubtful = (c) => c.score < 0.45 || (String(c.evidence).match(/→/g) || []).length >= 2;
 
 // 文字の正規化：全角→半角・大文字・ハイフン類の統一・空白の圧縮
 export function normalizeLine(raw) {
@@ -176,7 +179,8 @@ export function extractModelCandidates(lines, hint = {}, opts = {}) {
           if (!p.maker) f = 0.85;
           else if (hintSet.has(p.maker)) f = 1;
           else if (ctxSet.has(p.maker)) f = 0.95;
-          else if (p.need) continue;
+          else if (p.need && !(!/^\d+$/.test(text) && MODEL_LABEL.test(t.slice(0, oStart)))) continue;
+          else if (p.need) f = 0.8;
           else f = (hintSet.size || ctxSet.size) && !(p.maker === "sigma") ? 0.4 : 0.9;
           const c = confOf(items[li].conf);
           const score = Math.round(Math.min(1, p.base * f * (0.5 + 0.5 * c) * Math.pow(0.85, repairs.length)) * 100) / 100;

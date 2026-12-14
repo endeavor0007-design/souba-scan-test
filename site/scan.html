@@ -26,6 +26,8 @@ button.wide{width:100%}button:disabled{opacity:.5;cursor:not-allowed}
 .cam video{width:100%;height:100%;object-fit:cover}
 .cam .frame{position:absolute;left:11%;right:11%;top:36%;height:28%;border:3px solid #fff;border-radius:10px}
 .cam p{position:absolute;bottom:10px;margin:0;width:100%;text-align:center;color:#e6e9ee;font-size:15px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.cam p.hit{left:8px;right:8px;width:auto;bottom:8px;background:rgba(0,0,0,.72);color:#fff;font-weight:700;font-size:17px;border-radius:10px;padding:6px 10px;line-height:1.4}
 input,select{width:100%;font:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:10px;min-height:50px;background:var(--bg);color:var(--ink)}
 label{display:block;font-size:14px;color:var(--sub);margin:10px 0 4px}
 .pill{display:inline-block;font-weight:800;font-size:20px;border-radius:10px;padding:2px 12px;color:#fff}
@@ -66,21 +68,20 @@ a{color:var(--pri)}
   <button type="button" id="kbd" class="small" style="min-height:44px;margin-top:6px">数字キーにする</button>
   <details id="ocrPaste" style="margin-top:8px">
     <summary style="min-height:44px">型番の札の文字を貼り付けて探す</summary>
-    <p class="small" style="margin:4px 0">スマホのカメラで型番の札（底面・電池室・内ポケットのタグなど）を写し、文字をコピーしてここに貼ってください（iPhone は写真の「テキスト認識表示」、Android は Google レンズの「テキスト」）。型番らしい文字を候補に出します。自動では決めません。</p>
+    <p class="small" style="margin:4px 0">1 型番の札を写真に撮る<br>2 写真の文字を指で長押しして「コピー」<br>3 下の枠に貼り付けて、ボタンを押す</p>
     <textarea id="ocrText" rows="4" maxlength="2000" style="width:100%;box-sizing:border-box" placeholder="例　Canon EOS 5D Mark IV ／ MODEL ILCE-7M4"></textarea>
     <button type="button" id="ocrGo" style="min-height:44px;margin-top:6px">型番の候補を出す</button>
     <div id="ocrRes"></div>
   </details>
-  <label for="cond">商品の状態（その状態の相場を先に出します）</label>
+  <div class="row2"><div><label for="cond">商品の状態</label>
   <select id="cond">
     <option value="">すべて</option>
     <option value="new_sealed">新品未開封</option><option value="new">新品</option><option value="mint">美品</option>
     <option value="good">良</option><option value="fair">可</option><option value="junk">ジャンク</option>
-  </select>
-  <label for="comp">付属品（箱・付属品のそろい具合で相場を分けます）</label>
+  </select></div><div><label for="comp">付属品</label>
   <select id="comp">
     <option value="">すべて</option><option value="full">付属品そろい</option><option value="body">本体のみ</option>
-  </select>
+  </select></div></div>
 </div>
 
 <div class="card" id="res" hidden></div>
