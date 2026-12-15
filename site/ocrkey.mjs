@@ -1,7 +1,7 @@
 // 07 OCR の文字から「型番の候補」を拾い、照合キーにする（model_formats_1209.md の書式・ocr_model_1209.md の補正）。
 // ブラウザでも bun/node でも動く純関数。自動確定はしない（候補と点数を返すだけ）。
 // 入力：lines＝[{text, conf}] か文字列の配列（conf は 0〜1 または 0〜100。無ければ 1）、hint＝{maker}（任意・"Canon" "ソニー" など）
-// 出力：[{model, maker, key, evidence, score}]（点数の高い順）。key は pricecore.modelKey。
+// 出力：[{model, maker, key, evidence, score, fixes}]（点数の高い順）。key は pricecore.modelKey。
 // 個体番号（シリアル・デートコード・カード番号）は候補に入れない。
 import { modelKey } from "./pricecore.mjs";
 
@@ -86,10 +86,10 @@ const PATTERNS = [
   { id: "sony_zv", maker: "sony", base: 0.7, parts: ["ZV", H, L(1, 2), D(1, 2), L(0, 2)] },
   // キヤノン
   { id: "canon_eos", maker: "canon", base: 0.85, parts: ["EOS", S, L(0, 1), D(1, 3), L(0, 2), O(S, "MARK", S, R(1, 4))] },
-  { id: "canon_lens", maker: "canon", base: 0.85, parts: mmLens([A("EF-S", "EF", "RF-S", "RF")], [O(C("L")), O(S, "IS"), O(S, R(1, 3)), O(S, A("NANO USM", "USM", "STM"))]) },
+  { id: "canon_lens", maker: "canon", base: 0.85, parts: mmLens([A("EF-S", "EF", "RF-S", "RF")], [O(S, C("L")), O(S, "IS"), O(S, R(1, 3)), O(S, A("NANO USM", "USM", "STM"))]) },
   { id: "canon_ixy", maker: "canon", base: 0.8, parts: ["IXY", S, D(2, 4), L(0, 1)] },
   // ニコン
-  { id: "nikon_lens", maker: "nikon", base: 0.85, parts: mmLens([A("AF-S NIKKOR", "AF-P NIKKOR", "NIKKOR Z", "Z NIKKOR", "AF-S", "AF-P", "NIKKOR"), S], [O(C("[GE]")), O(S, "ED"), O(S, "VR")]) },
+  { id: "nikon_lens", maker: "nikon", base: 0.85, parts: mmLens([A("AF-S NIKKOR", "AF-P NIKKOR", "NIKKOR Z", "Z NIKKOR", "AF-S", "AF-P", "NIKKOR"), S], [O(S, C("[GE]")), O(S, "ED"), O(S, "VR")]) },
   { id: "nikon_z", maker: "nikon", base: 0.7, need: true, parts: [C("Z"), S, D(1, 2), O(R(1, 3))] },
   { id: "nikon_d", maker: "nikon", base: 0.7, need: true, parts: [C("D"), D(3, 4), O(C("X"))] },
   // 富士フイルム
@@ -113,6 +113,9 @@ const PATTERNS = [
   { id: "gucci_style", maker: "gucci", base: 0.5, need: true, parts: [D(6)] },
   // 汎用（ゲーム機・時計・家電など。ハイフン区切りの型番）
   { id: "lens_spec", maker: null, base: 0.4, parts: mmLens([], [O(S, "DG"), O(S, "DN"), O(S, "ART")]).slice(0) , lens: true },
+  // ラベル付きの短い型番（Model A2342）と、ラベルなしの英字4＋数字3（SBDC101）。前者は MODEL/TYPE/型番/品番 の直後だけ（PX44②）
+  { id: "model_a1d4", maker: null, base: 0.5, labeled: true, parts: [L(1), D(4)] },
+  { id: "generic_l4d3", maker: null, base: 0.45, parts: [L(4), D(3)] },
   { id: "generic_hyphen", maker: null, base: 0.6, generic: true, parts: [L(2, 5), "-", O(L(1), "-"), C("[A-Z0-9]{3,8}"), O("-", C("[A-Z0-9]{1,4}"))] },
 ].map((p) => ({ ...p, ...compile(p.parts) }));
 
@@ -126,15 +129,24 @@ const MAKER_NAME = { canon: "Canon", nikon: "Nikon", sony: "Sony", fuji: "Fujifi
 const makersIn = (s) => new Set(Object.entries(MAKER_WORDS).filter(([, re]) => re.test(s)).map(([k]) => k));
 
 // 個体番号のラベル（この語より後ろの文字は候補にしない）
-const SERIAL_LABEL = /SERIAL|S\/N|\bSN\b|\bSER\.|DATE ?CODE|MADE IN|\bLOT\b|\bIMEI\b|CARD|製造番号|シリアル|刻印|№|\bNO\.? ?\d/;   // 「No. 2034567」＝製造番号。この手前の型番は拾う
-const MODEL_LABEL = /(?:MODEL|TYPE|型番|品番)(?: NO\.?)? ?[:：]? ?$/;   // 「MODEL: 」の直後＝メーカー語が無くても型番として拾う（点は下げる）
-// 画面で「読み違いの可能性」を出す条件：点が 0.45 未満、または文字の直しが2つ以上（正解の典型 0.51〜0.81 には付けない）
-export const isDoubtful = (c) => c.score < 0.45 || (String(c.evidence).match(/→/g) || []).length >= 2;
+const SERIAL_LABEL = /SERIAL|S\/N|\bSN\b|\bSER\.|DATE ?CODE|MADE IN|\bLOT\b|\bIMEI\b|CARD|製造番号|シリアル|刻印|№/;
+const NO_SERIAL = /(?<!(?:MODEL|TYPE|型番|品番) ?[:：]? ?)\bNO\.? ?\d[\d\-]*/g;   // 「No. 2034567」＝製造番号。この数字の部分だけ空白にし、同じ行の型番は残す（PX44④）
+const MODEL_LABEL = /(?:MODEL|TYPE|型番|品番) ?(?:NO\.?)? ?[:：]? ?$/;   // 「MODEL: 」の直後＝メーカー語が無くても型番として拾う（点は下げる）
+// 規格・認証・電源の表記（PX43）：この語より後ろは、間に MODEL/TYPE などのラベルが無い限り型番にしない（FCC ID: BCG-E1234・INPUT: DC-12V・JIS-C8303）
+const SPEC_LABEL = /\bFCC ?ID\b|\bIC ?:|\b(?:INPUT|OUTPUT)\b|\b(?:JIS|IEC|ISO)\b[- ]?[A-Z]?[- ]?\d/;
+const SPEC_TEXT = /^(?:DC|AC)-\d[\d.\-]*(?:V|A|MA|W|HZ)?$/;   // DC-12V・AC-100-240V（電圧の表記。DC-S5M2 のような型番は英字で始まるので落とさない）
+const LABEL_ONLY = /^(?:MODEL|TYPE|型番|品番|型式|形式)(?: ?NO\.?)? ?[:：]?$/;   // ラベルだけの行（値は次の行）
+// 画面で「読み違いの可能性」を出す条件：点が 0.45 未満、または文字の直しが1つ以上（PX45⑦：直しが1か所でも印を付ける。直しの無い正解の典型 0.51〜0.81 には付けない）
+// 直しの数は c.fixes（文字の置き換え「X→Y」の数）。元の行の文字（「型番→D7500」の矢印など）は数えない（PX41）
+const fixCount = (c) => (Number.isFinite(c?.fixes) ? c.fixes : ((String(c?.evidence ?? "").match(/\/補正 ([^「」]*)$/) || [, ""])[1].match(/→/g) || []).length);
+export const isDoubtful = (c) => c.score < 0.45 || fixCount(c) >= 1;
 
 // 文字の正規化：全角→半角・大文字・ハイフン類の統一・空白の圧縮
 export function normalizeLine(raw) {
   return String(raw ?? "").normalize("NFKC").toUpperCase()
     .replace(/[‐-―−ーｰ_~]/g, "-").replace(/\s+/g, " ").trim()
+    // レンズの明るさの比率表記「1:4」「1 : 1.8」（mm の直後）は F 値＝F/4・F/1.8 にする。そのままだと型番の書式に合わず候補が消える（PX45⑤）
+    .replace(/(\d ?MM) ?1 ?: ?(?=\d)/g, "$1 F/")
     // ハイフンの片側だけの空白は OCR の字間の読み違い＝詰める（AF- S・CFI -1200A01・HEG -S）。両側に空白の「 - 」は区切りなので残す（PX37）
     .replace(/([A-Z0-9])- (?=[A-Z0-9])/g, "$1-").replace(/([A-Z0-9]) -(?=[A-Z0-9])/g, "$1-")
     // 型番の語頭・ハイフン直後の縦線は数字の 1 の読み違い＝I にする（|BA104・CFI-|200A01・-|JF。後段の読み間違い候補で 1 に届く）。語の途中や「 | 」の区切りは触らない（PX37）
@@ -147,13 +159,24 @@ export function extractModelCandidates(lines, hint = {}, opts = {}) {
   const minScore = opts.minScore ?? 0.25;
   const items = (lines || []).map((l) => (typeof l === "string" ? { text: l } : l || {}));
   const texts = items.map((l) => normalizeLine(l.text));
+  const ctxText = texts.join(" \n ");
+  // ラベルだけの行の次の行（空行は飛ばす）には「MODEL: 」を前に付けて読む＝ラベルと値が改行で分かれた札（PX43）
+  const labelPrefix = new Set();
+  for (let i = 0, prev = -1; i < texts.length; i++) {
+    if (!texts[i]) continue;
+    if (prev >= 0 && LABEL_ONLY.test(texts[prev]) && !LABEL_ONLY.test(texts[i])) labelPrefix.add(i);
+    prev = i;
+  }
   const hintSet = makersIn(normalizeLine(hint?.maker));
-  const ctxSet = makersIn(texts.join(" \n "));
+  const ctxSet = makersIn(ctxText);
   const best = [];   // 行ごとの候補（重なりは点の高い方）
 
-  texts.forEach((t, li) => {
-    if (!t) return;
+  texts.forEach((t0, li) => {
+    if (!t0) return;
+    const t1 = labelPrefix.has(li) ? "MODEL: " + t0 : t0;
+    const t = t1.replace(NO_SERIAL, (x) => " ".repeat(x.length));
     const cut = t.search(SERIAL_LABEL);
+    const specAt = t.search(SPEC_LABEL);
     const lineCands = [];
     // 走査：s＝調べる文字列、toOrig＝s の位置→元の行の位置、join＝詰めた位置（これをまたぐ候補だけ使う）、extra＝足す補正
     const scan = (s, pats, toOrig, join, extra) => {
@@ -170,8 +193,11 @@ export function extractModelCandidates(lines, hint = {}, opts = {}) {
           const { text, repairs } = repair(m, p.kinds);
           if (extra) repairs.push(extra);
           if (!text) continue;
+          if (SPEC_TEXT.test(text)) continue;                            // 電圧の表記
+          if (specAt >= 0 && oStart >= specAt && !/MODEL|TYPE|型番|品番/.test(t.slice(specAt, oStart))) continue;   // 規格・認証・電源のラベルより後ろ
           if (p.generic && !/\d/.test(text) && text.split("-").length < 3) continue;   // 数字なしは 3 区切り（HEG-S-KAAAA 型）だけ
           if (p.generic && /^(?:MADE|MODEL|TYPE|SERIAL|INPUT|OUTPUT|NON|ANTI|SELF|WI|E|X|T)-/.test(text)) continue;   // MADE-IN-JAPAN などの文
+          if (p.labeled && !MODEL_LABEL.test(t.slice(0, oStart))) continue;   // ラベルの直後だけ
           if (/^\d{6,}$/.test(text) && p.maker !== "gucci") continue;    // 数字だけの長い列＝個体番号
           if (/^[A-Z]{2}\d{4}$/.test(text)) continue;                    // デートコード（英字2＋数字4）
           // メーカーの手がかり
@@ -187,7 +213,7 @@ export function extractModelCandidates(lines, hint = {}, opts = {}) {
           if (score < minScore) continue;
           const maker = p.maker ? MAKER_NAME[p.maker] : (hintSet.size === 1 ? MAKER_NAME[[...hintSet][0]] : (ctxSet.size === 1 ? MAKER_NAME[[...ctxSet][0]] : null));
           const ev = `行${li + 1}「${items[li].text}」/${p.id}` + (repairs.length ? `/補正 ${repairs.join(" ")}` : "") + (p.maker ? (hintSet.has(p.maker) ? "/メーカー指定一致" : ctxSet.has(p.maker) ? "/文中にメーカー名" : "/メーカー手がかりなし") : "");
-          lineCands.push({ model: text, maker, key: modelKey(text), evidence: ev, score, _s: oStart, _e: oEnd });
+          lineCands.push({ model: text, maker, key: modelKey(text), evidence: ev, score, fixes: repairs.filter((r) => r.includes("→")).length, _s: oStart, _e: oEnd });
         }
       }
     };

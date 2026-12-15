@@ -252,6 +252,12 @@ function condBlock(r0, selected, ctx) {
   const e = effectiveRow(r0, ctx), r = { ...r0, v: e.v, why: e.why };
   const box = el("div", "cond" + (selected ? " sel" : ""));
   box.appendChild(el("p", "lbl", "状態：" + (CONDITION_LABEL[r.cond] || r.cond) + "・" + COMPLETENESS[r.cp || ""]));
+  if (r.v === "f") {   // 件数不足（12-16 オーナー承認）：価格・日付・件数は出さない
+    box.appendChild(el("span", "pill p-u", "件数不足"));
+    box.appendChild(el("p", "why", REASON_TEXT.share_few));
+    box.appendChild(el("p", "src", "根拠：同じ商品の実売 5件未満"));
+    return box;
+  }
   if (r.v === "c") {
     box.appendChild(el("span", "pill p-c", "確定"));
     box.appendChild(el("p", "lbl", "実売の相場（買う値段ではありません）"));
@@ -281,6 +287,7 @@ function render(found, pid) {
       res.appendChild(el("span", "pill p-u", "不明"));
       res.appendChild(el("p", "meta", (found.kind === "jan" ? "JAN " : "型番 ") + found.key));
       res.appendChild(el("p", "why", REASON_TEXT.not_found));
+      if (found.digitsOnly) res.appendChild(el("p", "why", "数字だけなので型番として探しました（JAN は8・12・13桁です。JAN を読んだのなら読み直してください）"));   // PX47② tester：JAN の読み落としと区別できるように（12-15 3時 tester：12桁も JAN・店頭で読めるよう why の大きさ）
       return { verdict: "unknown", n: 0 };
     }
     // 2件以上：色・容量などで別の商品＝選んでもらう（自動で確定しない）。型番からは1件でもメーカーを確かめて押してもらう（K）
@@ -327,7 +334,7 @@ function render(found, pid) {
   if ((sel || csel) && !rows.some(hit)) {
     // 選んだ状態・そろい具合の記録が無い：別の区分は大きな金額・「確定」にせず、折りたたみの参考だけ（取り違え防止）
     const d = el("details", "others"); d.appendChild(el("summary", null, "別の状態・付属品の記録（参考・この区分の相場ではありません）"));
-    for (const r of rows) d.appendChild(el("p", "src", `${CONDITION_LABEL[r.cond] || r.cond}・${COMPLETENESS[r.cp || ""]}：${yen(r.q1)}〜${yen(r.q3)}（実売 ${r.n} 件）`));
+    for (const r of rows) d.appendChild(el("p", "src", r.v === "f" ? `${CONDITION_LABEL[r.cond] || r.cond}・${COMPLETENESS[r.cp || ""]}：件数不足（実売 5件未満）` : `${CONDITION_LABEL[r.cond] || r.cond}・${COMPLETENESS[r.cp || ""]}：${yen(r.q1)}〜${yen(r.q3)}（実売 ${r.n} 件）`));
     res.appendChild(d);
   } else for (const r of rows) res.appendChild(condBlock(r, (sel || csel) ? hit(r) : false, ctx));
   if (cacheState === "stale") res.appendChild(el("p", "why", `データが ${ageDays(meta.built_on)} 日前のものです。今の相場と違うことがあります。`));
@@ -335,6 +342,7 @@ function render(found, pid) {
   const top = rows.find(hit);
   const tv = top ? effectiveRow(top, ctx).v : "";
   const unique = rows.filter(hit).length === 1;   // 付属品のそろい具合を選ばず複数の区分が当たる時は、計算欄へ渡さない（I）
+  if (top && tv === "f") return { verdict: "count_few", n: "", price: "", unique };
   return top ? { verdict: tv === "c" ? "confirmed" : "low_count", n: top.n, price: tv === "c" ? top.med : "", unique } : { verdict: "unknown", n: 0 };
 }
 
@@ -351,6 +359,11 @@ function device() { const u = navigator.userAgent; return /iPhone|iPad/.test(u) 
 const nextFrame2 = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
 
 // t0＝取り込みの開始、t1＝文字列が確定した時刻（カメラは「その文字列を返したフレームの処理の開始」を t0 にする）
+// 入力欄を残したまま、結果の頭から200px 以上が画面内に入るように少しだけ下げる（入力欄が画面外に出ない範囲で・PX46④）
+function keepResInView() {
+  const r = $("res").getBoundingClientRect(), c = $("code").getBoundingClientRect(), over = r.top - (innerHeight - 200);
+  if (over > 0) window.scrollBy(0, Math.max(0, Math.min(over, c.top - 4)));
+}
 async function run(raw, route, t0, chosenId, t1, note) {
   try { localStorage.removeItem("souba-calc-source"); } catch {}   // 前の品の値を残さない
   if (!String(raw ?? "").trim()) { $("res").hidden = false; $("res").textContent = "JAN か型番を入力してください。"; try { $("code").focus(); } catch {} return; }
@@ -381,8 +394,9 @@ async function run(raw, route, t0, chosenId, t1, note) {
   const ownSt = appendOwn(found, pid);
   appendCalc(pid, out, found, ownSt);
   // 手入力・バーコードリーダー（キーボード型）は入力欄を残して次の品をすぐ読めるように（12-11 tester 重1）
-  if (route === "manual") { try { $("code").parentElement.scrollIntoView({ block: "start" }); $("code").focus({ preventScroll: true }); $("code").select(); } catch {} }
-  else if (route === "barcode" && scanning) camSummary(out, found, pid);   // 連続読み取り中はカメラから目を離させない＝要点だけ枠の下に出す（PX-R①）
+  // 手入力・リーダーは入力欄の行を先頭へ（入力欄のすぐ下に結果が出る位置。入力欄を残して次の品をすぐ読める）。単発のカメラ読み取りは下の else で #res へ（PX46④）
+  if (route === "manual") { try { $("code").parentElement.scrollIntoView({ block: "start" }); keepResInView(); $("code").focus({ preventScroll: true }); $("code").select(); } catch {} }
+  else if (route === "barcode" && scanning) { camSummary(out, found, pid); try { $("cam").scrollIntoView({ block: "nearest" }); } catch {} }   // 連続読み取り中はカメラから目を離させない＝要点だけ枠の下に出す（PX-R①）。枠の下の要点が見える位置まで（見えていれば動かさない）
   else { try { $("res").scrollIntoView({ block: "start" }); } catch {} }
   await nextFrame2();
   const t4 = performance.now();
@@ -480,6 +494,7 @@ function camSummary(out, found, pid) {
   else if (out.verdict === "confirmed" && out.price && out.unique) s = `確定 ${yen(out.price)}｜${name}`;
   else if (out.verdict === "confirmed") s = `確定｜${name}（状態・付属品で相場が違います：下を見てください）`;
   else if (out.verdict === "low_count") s = `参考の幅｜${name}（下を見てください）`;
+  else if (out.verdict === "count_few") s = `件数不足｜${name}（実売 5件未満）`;
   else s = `不明｜${name}`;
   m.textContent = s; m.classList.add("hit");
 }
@@ -489,8 +504,11 @@ async function startCam() {
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
   } catch { $("camNote").textContent = "カメラを使えませんでした（許可を確かめてください）。JAN か型番を入力できます。"; return; }
+  const gone = () => document.visibilityState === "hidden";   // 許可待ち・起動中に画面を離れたら点けたままにしない（PX46 tester）
+  if (gone()) return stopCam();
   const focus = await keepFocus(stream.getVideoTracks()[0]);
   const v = $("video"); v.srcObject = stream; await v.play();
+  if (gone()) return stopCam();
   $("cam").hidden = false; $("camBtn").textContent = "カメラを止める"; scanning = true;
   const m = $("camMsg"); if (m) { m.textContent = "バーコードを枠に入れてください（続けて読めます）"; m.classList.remove("hit"); }
   const camStart = performance.now();
@@ -523,6 +541,10 @@ function stopCam() {
   scanning = false; camState = null; $("cam").hidden = true; $("camBtn").textContent = "カメラで読み取る";
   if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
 }
+// 画面を離れる・隠れるときはカメラとループを止める（戻っても自動では再開しない＝ボタンで再開・PX46④）
+const camOff = () => { if (scanning || stream) stopCam(); };
+window.addEventListener("pagehide", camOff);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") camOff(); });
 $("camBtn").onclick = startCam;
 
 // ---------- 本人の販売記録（端末内だけ・外へ送らない）：CSV → importSales → IndexedDB の "own_sales" → 照会の「あなたの実売」 ----------

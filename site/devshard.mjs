@@ -67,6 +67,7 @@ export function queryPlan(raw) {
   if (/^[\d\s\-]+$/.test(s)) {
     const d = s.replace(/[\s\-]/g, "");
     if ([8, 12, 13].includes(d.length)) { const j = normJan(d); return j ? { kind: "jan", shard: shardOfJan(j) } : { kind: "none" }; }
+    if (d.length && d.length <= 7) return { kind: "model", key: modelKey(d) };   // 7桁以下の数字だけは型番の候補（pricecore.identify と同じ）
     if (d.length) return { kind: "none" };
   }
   const k = modelKey(s);

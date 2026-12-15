@@ -11,7 +11,19 @@ export const RULES = Object.freeze({
   minNLow: 2,              // 参考の幅を出す最小件数
   maxSpread: 0.6,          // (Q3−Q1)/中央値 がこれを超えたら確定にしない
   perSellerCap: 2,         // 同一出品者は新しい順に2件まで
+  shareMinN: 5,            // 外に出すデータ（配布・連携）で価格・日付を出す最小件数。未満は「件数不足」（12-16 オーナー承認・Muse #12）
 });
+
+// 外に出す1行（配布・連携）。n<shareMinN は価格・日付・件数・人数を載せず v:"f"（件数不足）だけ＝少数の個別の成約が逆算されない
+// judge の結果 r → 行 or null（出さない）
+export function shareRow(r, key, rules = RULES) {
+  if (!r || !(r.n >= 1)) return null;
+  if (r.n < rules.shareMinN) return { ...key, v: "f" };
+  if (r.verdict === "unknown") return null;
+  return { ...key, v: r.verdict === "confirmed" ? "c" : "l", why: r.reason || undefined,
+    n: r.n, s: r.s, med: r.med, q1: r.q1, q3: r.q3, from: r.from, last: r.last, lw: r.longWindow ? 1 : undefined,
+    ex: r.excluded || undefined, cap: r.capped || undefined };
+}
 
 // 共有・配布に使ってよい出どころ（許可リスト。external_screen・official は判定に数えない）
 export const COUNTED_SOURCES = Object.freeze(["own_sale", "pooled_own"]);
@@ -135,6 +147,7 @@ export function judge(obs, today, rules = RULES) {
 
 export const REASON_TEXT = Object.freeze({
   records_few: "同じ商品の実売の記録がまだ少ないため、相場を出していません",
+  share_few: "実売が5件未満のため、価格と日付は出していません（少ない件数では個別の取引が分かってしまうため）",
   count_low: "実売の件数が少ないため、参考の幅だけを出しています",
   sellers_few: "売った人の数が少ないため、参考の幅だけを出しています",
   spread_wide: "売れた値段のばらつきが大きいため、参考の幅だけを出しています",
@@ -169,6 +182,7 @@ export function isStaleDist(builtOn, today, days = 30) { return daysBetween(buil
 // 表示用の最終判定。確定(c)でも、根拠が弱い入口（型番だけ・店内コード・古い配布）なら参考の幅(l)へ落とす
 // row：{v:'c'|'l', why?} ／ ctx：{kind:'jan'|'model', key, stale, today?} → {v, why, label}
 export function effectiveRow(row, ctx = {}) {
+  if (row.v === "f") return { v: "f", why: "share_few", label: "件数不足" };
   if (row.v !== "c") return { v: row.v, why: row.why, label: "参考の幅" };
   if (ctx.kind === "model") return { v: "l", why: "model_only", label: "参考の幅" };
   if (ctx.kind === "jan" && isInStoreJan(ctx.key)) return { v: "l", why: "instore_jan", label: "参考の幅" };
@@ -186,7 +200,8 @@ export function identify(idx, raw) {
       if (!j) return { kind: "jan", key: digits, ids: [], error: "bad_jan" };
       return { kind: "jan", key: j, ids: idx.jan.get(j) || [] };
     }
-    if (digits.length) return { kind: "jan", key: digits, ids: [], error: "bad_digits" };   // 数字だけで 8・12・13 桁以外は読み直し
+    if (digits.length && digits.length <= 7) { const k = modelKey(digits); return { kind: "model", key: k, ids: idx.model.get(k) || [], digitsOnly: true }; }   // 7桁以下の数字だけは型番の候補（例 2342・101）。ハイフン入り 12-345 もここ
+    if (digits.length) return { kind: "jan", key: digits, ids: [], error: "bad_digits" };   // 9〜11桁・14桁以上は JAN の読み間違いの疑い＝読み直し
   }
   const k = modelKey(s);
   return { kind: "model", key: k, ids: k ? idx.model.get(k) || [] : [] };

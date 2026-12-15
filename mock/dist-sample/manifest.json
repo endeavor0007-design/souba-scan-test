@@ -11,7 +11,8 @@
   "minSellersPooled": 5,
   "minNLow": 2,
   "maxSpread": 0.6,
-  "perSellerCap": 2
+  "perSellerCap": 2,
+  "shareMinN": 5
  },
  "sources": [
   "own_sale",
@@ -21,38 +22,38 @@
  "shards": [
   {
    "name": "shard-00.json",
-   "sha256": "9f7e11befd20773542a35777568c3f10c70954fd4abec63b7cf3bc477137bba8",
-   "bytes": 175,
+   "sha256": "a88a30ed2beda9d1d8cc1897fb32623cba0b0aa237c2ae83feaa99c57b5dd1a5",
+   "bytes": 208,
    "products": 1,
-   "summaries": 0
+   "summaries": 1
   },
   {
    "name": "shard-01.json",
-   "sha256": "bd3c0cad890e96ecdf2deb9171e51c9f8231ed1e22bf1c12191569a49ab6ac4a",
-   "bytes": 318,
-   "products": 1,
-   "summaries": 1
+   "sha256": "27d9decd88176abf654c6c2672ef71c3329fd79874fa4495d5d0224ba5a53b3c",
+   "bytes": 494,
+   "products": 2,
+   "summaries": 2
   },
   {
    "name": "shard-02.json",
-   "sha256": "28920913d88db6d145fb419b2e6073008cc799bc09bf9c5b8632c6de2b72cdb2",
-   "bytes": 336,
-   "products": 1,
-   "summaries": 1
+   "sha256": "2b68d3200c813bcb6275cc90ecbeef78346cc899a1aeec6d6f15db710da1b2a6",
+   "bytes": 408,
+   "products": 2,
+   "summaries": 2
   },
   {
    "name": "shard-03.json",
-   "sha256": "e6d1ebdecb5c6c2450cefaccaf59691355cec2580bdab5219214929bd36f29c1",
-   "bytes": 301,
-   "products": 1,
-   "summaries": 1
+   "sha256": "d29d0ab17578b0b0e2fd1d8c3ad35f3fa2a186f5f7564430b16226bf2b812f4e",
+   "bytes": 477,
+   "products": 2,
+   "summaries": 2
   },
   {
    "name": "shard-04.json",
-   "sha256": "7c454b8f178f3b4901cc2cd694e8ab9d7523112b74ea3f512ebd02a7952574a3",
-   "bytes": 310,
-   "products": 1,
-   "summaries": 1
+   "sha256": "328ddee2090fc7d7651778baeab83b315d2d88b0afba0db29eb516e2cada01ec",
+   "bytes": 569,
+   "products": 2,
+   "summaries": 2
   },
   {
    "name": "shard-05.json",
@@ -63,8 +64,8 @@
   },
   {
    "name": "shard-06.json",
-   "sha256": "d149f74042fcb49344612d3fdce43749527b504fc2d70b6482f83cdb23f01f1c",
-   "bytes": 568,
+   "sha256": "6119c967fac427fd7e52dab02b3b7c3b3bdce12093ccebe161971ebad5012406",
+   "bytes": 459,
    "products": 2,
    "summaries": 2
   },
