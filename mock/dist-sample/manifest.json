@@ -1,7 +1,7 @@
 {
- "ver": 20261214,
- "built_on": "2026-12-14",
- "expires": "2026-12-28",
+ "ver": 20261216,
+ "built_on": "2026-12-16",
+ "expires": "2026-12-30",
  "sample": true,
  "rules": {
   "windowDays": 90,
